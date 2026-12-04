@@ -6,45 +6,60 @@ use serde_json::json;
 use super::{order_link, render_error, render_no_lunch_reason, render_stage};
 
 pub fn render_slack_payload(weekday: Weekday, lunches: &[RestaurantLunch]) -> String {
-    let mut blocks = vec![json!({
-        "type": "header",
-        "text": {
-            "type": "plain_text",
-            "text": format!("Lunch today ({weekday})"),
-            "emoji": true,
-        },
-    })];
+    let mut blocks = vec![section(format!("*Lunch today ({weekday})*"))];
+    let mut website_links = Vec::new();
 
     for lunch in lunches {
-        blocks.push(json!({ "type": "divider" }));
-        blocks.push(render_lunch_block(lunch));
+        if matches!(lunch.state, LunchState::ListedOnly) {
+            website_links.push(restaurant_links(lunch, false));
+        } else {
+            blocks.push(render_lunch_block(lunch));
+        }
+    }
+
+    if !website_links.is_empty() {
+        blocks.push(json!({
+            "type": "context",
+            "elements": [{
+                "type": "mrkdwn",
+                "text": format!("*More options*  ·  {}", website_links.join("  ·  ")),
+            }],
+        }));
     }
 
     json!({
         "text": render_slack_fallback(weekday, lunches),
+        "unfurl_links": false,
+        "unfurl_media": false,
         "blocks": blocks,
     })
     .to_string()
 }
 
 fn render_lunch_block(lunch: &RestaurantLunch) -> serde_json::Value {
-    let mut text = format!(
-        "*{}*",
-        slack_link(lunch.meta.source_url, lunch.meta.display_name)
-    );
+    let mut text = restaurant_links(lunch, true);
+    if let Some((url, label)) = order_link(lunch) {
+        text.push_str(" · ");
+        text.push_str(&slack_link(url, label));
+    }
+    text.push('\n');
+    text.push_str(&render_slack_state(&lunch.state, lunch.meta.id));
+    section(text)
+}
+
+fn restaurant_links(lunch: &RestaurantLunch, bold: bool) -> String {
+    let mut text = slack_link(lunch.meta.source_url, lunch.meta.display_name);
+    if bold {
+        text = format!("*{text}*");
+    }
     if let Some(walk) = walk_from_office(lunch.meta.id) {
         text.push(' ');
         text.push_str(&slack_link(&walk.directions_url(), &walk.label()));
     }
-    if !matches!(lunch.state, LunchState::ListedOnly) {
-        text.push('\n');
-        text.push_str(&render_slack_state(&lunch.state, lunch.meta.id));
-    }
-    if let Some((url, label)) = order_link(lunch) {
-        text.push('\n');
-        text.push_str(&slack_link(url, label));
-    }
+    text
+}
 
+fn section(text: String) -> serde_json::Value {
     json!({
         "type": "section",
         "text": {
@@ -127,16 +142,21 @@ fn render_grouped_available(items: &[LunchItem], groups: &[(&str, bool)]) -> Vec
         dishes[index].push(if bullets { format!("• {text}") } else { text });
     }
 
-    let mut sections = Vec::new();
-    let headings =
-        std::iter::once("Today's lunch").chain(groups.iter().map(|(heading, _)| *heading));
-    for (heading, dishes) in headings.zip(dishes) {
-        if !dishes.is_empty() {
-            sections.push(format!("*{heading}*\n{}", dishes.join("\n")));
+    let mut dishes = dishes.into_iter();
+    let mut lines = dishes.next().unwrap_or_default();
+    for ((heading, bullets), dishes) in groups.iter().zip(dishes) {
+        let heading = slack_escape(heading);
+        match dishes.as_slice() {
+            [] => {}
+            [dish] if !bullets => lines.push(format!("*{heading}* · {dish}")),
+            _ => {
+                lines.push(format!("*{heading}*"));
+                lines.extend(dishes);
+            }
         }
     }
 
-    vec![format!("\n{}", sections.join("\n\n"))]
+    lines
 }
 
 fn render_slack_available(items: &[LunchItem]) -> Vec<String> {
@@ -146,7 +166,7 @@ fn render_slack_available(items: &[LunchItem]) -> Vec<String> {
 
     items
         .iter()
-        .map(|item| format!("- {}", render_slack_item(item)))
+        .map(|item| format!("• {}", render_slack_item(item)))
         .collect()
 }
 
@@ -187,7 +207,7 @@ mod tests {
         };
         assert_eq!(
             render_slack_state(&state, RestaurantId::Vallagat),
-            "\n*Today's lunch*\n• Kycklingsaltimbocca\n\n*Pick & Weigh*\nSalladsbuffé – betala efter vikt"
+            "• Kycklingsaltimbocca\n*Pick &amp; Weigh* · Salladsbuffé – betala efter vikt"
         );
     }
 
@@ -210,7 +230,7 @@ mod tests {
 
         assert_eq!(
             render_slack_state(&state, RestaurantId::Svinn),
-            "\n*Today's lunch*\n• Pannbiff\n\n*Extra hos Svinn*\n• Köttbullar, 119 kr\n• Quinoasallad (Först till kvarn)"
+            "• Pannbiff\n*Extra hos Svinn*\n• Köttbullar, 119 kr\n• Quinoasallad (Först till kvarn)"
         );
     }
 
@@ -245,12 +265,12 @@ mod tests {
             serde_json::from_str(&render_slack_payload(Weekday::Friday, &[lunch])).unwrap();
 
         assert_eq!(
-            payload["blocks"][2]["text"]["text"],
+            payload["blocks"][1]["text"]["text"],
             format!(
-                "*<https://jacyzhotel.com/restauranger-goteborg/gabys/#lunch|Gaby's>* {}\n\n\
-             *Today's lunch*\n• Halstrad lax &amp; potatis\n• Gnocchi, tryffelsås\n\n\
-             *Green Kitchen*\n• Caesarsallad\n• Caesar West Coast\n\n\
-             *Poke Bowl*\nGlasnudlar, lax",
+                "*<https://jacyzhotel.com/restauranger-goteborg/gabys/#lunch|Gaby's>* {}\n\
+             • Halstrad lax &amp; potatis\n• Gnocchi, tryffelsås\n\
+             *Green Kitchen*\n• Caesarsallad\n• Caesar West Coast\n\
+             *Poke Bowl* · Glasnudlar, lax",
                 slack_link(
                     &walk_from_office(RestaurantId::Gabys)
                         .unwrap()
@@ -283,29 +303,16 @@ mod tests {
         let payload: serde_json::Value = serde_json::from_str(&rendered).unwrap();
 
         assert_eq!(payload["text"], "Lunch today (Wednesday): Jinx Empire");
-        assert_eq!(payload["blocks"][0]["type"], "header");
-        assert_eq!(payload["blocks"][1]["type"], "divider");
-        assert_eq!(payload["blocks"][2]["type"], "section");
-        assert!(payload["blocks"][2]["accessory"].is_null());
-        assert!(
-            payload["blocks"][2]["text"]["text"]
-                .as_str()
-                .unwrap()
-                .contains("*<https://www.jinxempire.com/#menu|Jinx Empire>*")
-        );
-        assert!(
-            payload["blocks"][2]["text"]["text"]
-                .as_str()
-                .unwrap()
-                .contains("Bibimbap &amp; greens")
-        );
+        assert_eq!(payload["unfurl_links"], false);
+        assert_eq!(payload["unfurl_media"], false);
+        let blocks = payload["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["text"]["text"], "*Lunch today (Wednesday)*");
+        assert_eq!(blocks[1]["type"], "section");
+        let text = blocks[1]["text"]["text"].as_str().unwrap();
         let order = "<https://order.openpos.cloud/jinxempire/019a76e1-5979-7d97-b49a-4a9dd57dac33?label=666|Order online — 10 kr off>";
-        assert!(
-            payload["blocks"][2]["text"]["text"]
-                .as_str()
-                .unwrap()
-                .ends_with(&format!("\n{order}"))
-        );
+        assert!(text.starts_with("*<https://www.jinxempire.com/#menu|Jinx Empire>*"));
+        assert!(text.ends_with(&format!(" · {order}\n• Bibimbap &amp; greens")));
 
         let mut lunch = lunch;
         lunch.meta.id = RestaurantId::Gabys;

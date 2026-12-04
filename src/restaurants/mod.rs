@@ -80,6 +80,8 @@ mod tests {
             iso_week: 21,
             weekday: Weekday::Wednesday,
         };
+        let mut website_lunches = Vec::new();
+        let mut website_links = Vec::new();
         for (id, name, url) in [
             (
                 RestaurantId::Evolushi,
@@ -101,22 +103,28 @@ mod tests {
                 .iter()
                 .find(|source| source.meta().id == id)
                 .unwrap();
-            let lunches = [RestaurantLunch {
+            let lunch = RestaurantLunch {
                 meta: source.meta(),
                 state: source.lunch_for(date),
-            }];
+            };
 
             assert_eq!(
-                render_day(date.weekday, &lunches),
+                render_day(date.weekday, std::slice::from_ref(&lunch)),
                 format!("Today (Wednesday)\n\n{name}\nWebsite: {url}")
             );
-            let payload: serde_json::Value =
-                serde_json::from_str(&render_slack_payload(date.weekday, &lunches)).unwrap();
-            assert_eq!(
-                payload["blocks"][2]["text"]["text"],
-                format!("*<{url}|{name}>*")
-            );
+            website_lunches.push(lunch);
+            website_links.push(format!("<{url}|{name}>"));
         }
+
+        let payload: serde_json::Value =
+            serde_json::from_str(&render_slack_payload(date.weekday, &website_lunches)).unwrap();
+        let blocks = payload["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[1]["type"], "context");
+        assert_eq!(
+            blocks[1]["elements"][0]["text"],
+            format!("*More options*  ·  {}", website_links.join("  ·  "))
+        );
     }
 
     #[test]
