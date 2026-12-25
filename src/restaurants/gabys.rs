@@ -22,6 +22,16 @@ impl RestaurantSource for Gabys {
     }
 
     fn lunch_for(&self, date: Date) -> LunchState {
+        // The holiday notice confirms the break is in progress on December 25.
+        let holiday_break =
+            Date::from_calendar_date(2026, 12, 25)..Date::from_calendar_date(2027, 1, 4);
+        if holiday_break.contains(&date) {
+            return LunchState::NoLunchToday {
+                weekday: date.weekday,
+                reason: NoLunchReason::Closed,
+            };
+        }
+
         match fetch_body(self.meta().source_url) {
             Ok(body) => {
                 parse_lunch(&body, date.weekday).unwrap_or_else(|error| LunchState::Unavailable {

@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date {
     pub iso_year: i32,
     pub iso_week: u8,
@@ -9,6 +9,10 @@ pub struct Date {
 }
 
 impl Date {
+    pub fn from_calendar_date(year: i32, month: u8, day: u8) -> Self {
+        Self::from_days_since_unix_epoch(days_from_civil(year, month, day))
+    }
+
     pub fn today_utc() -> Self {
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -38,7 +42,7 @@ impl Date {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Weekday {
     Monday,
     Tuesday,

@@ -21,6 +21,16 @@ impl RestaurantSource for Svinn {
     }
 
     fn lunch_for(&self, date: Date) -> LunchState {
+        // The week 52 menu announces a holiday break starting December 23.
+        let holiday_break =
+            Date::from_calendar_date(2026, 12, 23)..Date::from_calendar_date(2027, 1, 7);
+        if holiday_break.contains(&date) {
+            return LunchState::NoLunchToday {
+                weekday: date.weekday,
+                reason: NoLunchReason::Closed,
+            };
+        }
+
         match fetch_body(self.meta().source_url) {
             Ok(body) => {
                 parse_lunch(&body, date.weekday).unwrap_or_else(|error| LunchState::Unavailable {

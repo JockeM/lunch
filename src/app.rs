@@ -88,6 +88,25 @@ mod tests {
     use crate::domain::{LunchItem, RestaurantId, RestaurantMeta, SourceKind};
 
     #[test]
+    fn shows_closures_for_restaurants_on_holiday_break() {
+        let date = Date::from_calendar_date(2027, 1, 1);
+        let sources = restaurants::all_sources()
+            .into_iter()
+            .filter(|source| {
+                matches!(
+                    source.meta().id,
+                    RestaurantId::JinxEmpire | RestaurantId::Svinn | RestaurantId::Gabys
+                )
+            })
+            .collect();
+        let lunches = load_lunches_from_sources(date, sources);
+        let text = crate::render::render_day(date.weekday, &lunches);
+        let slack = crate::render::render_slack_payload(date.weekday, &lunches);
+        assert_eq!(text.matches("\nClosed for lunch").count(), 3);
+        assert_eq!(slack.matches("_Closed for lunch_").count(), 3);
+    }
+
+    #[test]
     fn marks_oversized_menu_item_lists_unavailable() {
         let state = LunchState::Available {
             weekday: Weekday::Wednesday,
