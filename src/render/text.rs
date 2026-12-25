@@ -2,7 +2,7 @@ use crate::date::Weekday;
 use crate::domain::{LunchItem, LunchState, RestaurantLunch};
 use crate::walking::walk_from_office;
 
-use super::{order_link, render_error, render_no_lunch_reason, render_stage};
+use super::{order_link, render_error, render_no_lunch, render_stage};
 
 pub fn render_day(weekday: Weekday, lunches: &[RestaurantLunch]) -> String {
     let mut output = format!("Today ({weekday})");
@@ -30,9 +30,7 @@ fn render_state(lunch: &RestaurantLunch) -> String {
         LunchState::Available { items, .. } => render_available(items),
         LunchState::NoLunchToday {
             weekday, reason, ..
-        } => {
-            format!("No lunch for {weekday}: {}", render_no_lunch_reason(reason))
-        }
+        } => render_no_lunch(*weekday, reason),
         LunchState::Unavailable { stage, error } => {
             format!(
                 "Unavailable: {} error, {}",

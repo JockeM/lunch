@@ -3,7 +3,7 @@ use crate::domain::{LunchItem, LunchState, RestaurantId, RestaurantLunch};
 use crate::walking::walk_from_office;
 use serde_json::json;
 
-use super::{order_link, render_error, render_no_lunch_reason, render_stage};
+use super::{order_link, render_error, render_no_lunch, render_stage};
 
 pub fn render_slack_payload(weekday: Weekday, lunches: &[RestaurantLunch]) -> String {
     let mut blocks = vec![section(format!("*Lunch today ({weekday})*"))];
@@ -106,10 +106,7 @@ fn render_slack_state(state: &LunchState, restaurant: RestaurantId) -> String {
         LunchState::NoLunchToday {
             weekday, reason, ..
         } => {
-            format!(
-                "_No lunch for {weekday}: {}_",
-                slack_escape(render_no_lunch_reason(reason))
-            )
+            format!("_{}_", slack_escape(&render_no_lunch(*weekday, reason)))
         }
         LunchState::Unavailable { stage, error } => {
             format!(

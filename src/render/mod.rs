@@ -1,7 +1,10 @@
 mod slack;
 mod text;
 
-use crate::domain::{FailureStage, LunchState, RestaurantId, RestaurantLunch, SourceError};
+use crate::date::Weekday;
+use crate::domain::{
+    FailureStage, LunchState, NoLunchReason, RestaurantId, RestaurantLunch, SourceError,
+};
 
 pub use slack::render_slack_payload;
 pub use text::render_day;
@@ -16,13 +19,14 @@ fn order_link(lunch: &RestaurantLunch) -> Option<(&'static str, &'static str)> {
     }
 }
 
-fn render_no_lunch_reason(reason: &crate::domain::NoLunchReason) -> &'static str {
-    match reason {
-        crate::domain::NoLunchReason::Weekend => "weekend",
-        crate::domain::NoLunchReason::Closed => "closed",
-        crate::domain::NoLunchReason::MissingDay => "missing day in menu",
-        crate::domain::NoLunchReason::EmptyMenu => "empty menu",
-    }
+fn render_no_lunch(weekday: Weekday, reason: &NoLunchReason) -> String {
+    let detail = match reason {
+        NoLunchReason::Weekend => "weekend",
+        NoLunchReason::Closed => return "Closed for lunch".to_string(),
+        NoLunchReason::MissingDay => "missing day in menu",
+        NoLunchReason::EmptyMenu => "empty menu",
+    };
+    format!("No lunch for {weekday}: {detail}")
 }
 
 fn render_stage(stage: FailureStage) -> &'static str {
